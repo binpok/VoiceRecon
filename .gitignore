@@ -1,0 +1,18 @@
+﻿# Настройки редактора
+.idea/
+*.iml
+
+# Сборка и зависимости
+target/
+build/
+node_modules/
+
+# Большие модели ИИ
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.h5
+
+venv/
+models/
