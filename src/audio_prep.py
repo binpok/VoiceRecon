@@ -24,5 +24,11 @@ def prepare_audio(input_file_path: str, output_filename: str) -> str:
         )
         return output_path
     except ffmpeg.Error as e:
-        print("Помилка ffmpeg:", e.stderr.decode('utf-8'))
-        raise e
+        print(f"[DEBUG] Тип e.stderr: {type(e.stderr)}")
+        print(f"[DEBUG] Значення e.stderr: {e.stderr}")
+        if hasattr(e.stderr, 'decode'):
+            err_msg = e.stderr.decode('utf-8', errors='ignore')
+        else:
+            err_msg = str(e.stderr)
+        print("Помилка ffmpeg:", err_msg)
+        raise RuntimeError(f"FFmpeg Error: {err_msg}")

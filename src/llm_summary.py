@@ -1,14 +1,11 @@
 import os
 import time
+import sys
 import subprocess
 import requests
 from pathlib import Path
 
 def split_text_into_chunks(text: str, max_chars: int = 12000) -> list:
-    """
-    Розбиває гігантський діалог на смислові частини по рядках,
-    щоб кожна частина гарантовано вмістилася в безпечний ліміт токенів.
-    """
     lines = text.split("\n")
     chunks = []
     current_chunk = []
@@ -27,7 +24,11 @@ def split_text_into_chunks(text: str, max_chars: int = 12000) -> list:
     return chunks
 
 def create_summary(dialogue_text: str, model_filename: str = "llama.gguf", language_code: str = "uk") -> str:
-    project_root = Path(__file__).resolve().parent.parent
+    if getattr(sys, 'frozen', False):
+        project_root = Path(sys.executable).parent
+    else:
+        project_root = Path(__file__).resolve().parent.parent
+    
     models_dir = project_root / "models"
     data_dir = project_root / "data"
     os.makedirs(data_dir, exist_ok=True)
@@ -50,13 +51,14 @@ def create_summary(dialogue_text: str, model_filename: str = "llama.gguf", langu
     command = [
         server_exe,
         "-m", model_filename,
-        "-c", "8192",               # Безпечний контекст (100% стабільність)
-        "-ngl", "99",               # Повністю у VRAM через Vulkan
+        "-c", "8192",
+        #"-ngl", "99",
         "--port", "8080"
     ]
 
     stdout_file = open(stdout_log_path, "w", encoding="utf-8")
     stderr_file = open(stderr_log_path, "w", encoding="utf-8")
+    subprocess.run(["taskkill", "/F", "/IM", "llama-server.exe"], capture_output=True)
 
     server_process = subprocess.Popen(
         command,
@@ -69,7 +71,6 @@ def create_summary(dialogue_text: str, model_filename: str = "llama.gguf", langu
     url = "http://127.0.0.1:8080/v1/chat/completions"
     headers = {"Content-Type": "application/json"}
 
-    # --- ВИПРАВЛЕНО: Жорстке очікування саме статусу 200 (повна готовність) ---
     max_retries = 40
     server_ready = False
     print("[Система] Очікування завантаження моделі у відеопам'ять VRAM (це може зайняти до хвилини)...")
@@ -79,13 +80,11 @@ def create_summary(dialogue_text: str, model_filename: str = "llama.gguf", langu
             test_payload = {"model": "local", "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1}
             response = requests.post(url, json=test_payload, headers=headers, timeout=5)
             
-            # Тільки 200 означає, що відеокарта повністю прийняла модель!
             if response.status_code == 200:
                 server_ready = True
                 print("[Система] ⚡ Модель успішно завантажена у VRAM! Сервер готовий.")
                 break
             elif response.status_code == 503:
-                # Порт відкритий, але йде копіювання ваг моделі у VRAM
                 time.sleep(3)
             else:
                 time.sleep(3)
@@ -113,12 +112,10 @@ def create_summary(dialogue_text: str, model_filename: str = "llama.gguf", langu
             map_system_prompt = "You are a business assistant. Make short bullet-point notes of this part of the conversation. Write exclusively in English."
             reduce_system_prompt = "You are a business assistant. Combine these partial notes into a final, well-structured meeting summary with Action Items. Write exclusively in English."
 
-        # 1. ЕТАП МАР
         chunk_summaries = []
         for idx, chunk in enumerate(chunks):
             print(f"[Система] Обробка та конспектування частини {idx + 1}/{len(chunks)}...")
             
-            # Додаємо нагадування прямо в повідомлення користувача
             user_msg = f"Ось частина тексту розмови:\n\n{chunk}"
             if language_code == "uk":
                 user_msg += "\n\nНапиши конспект ВИКЛЮЧНО УКРАЇНСЬКОЮ МОВОЮ."
@@ -129,14 +126,12 @@ def create_summary(dialogue_text: str, model_filename: str = "llama.gguf", langu
                     {"role": "system", "content": map_system_prompt},
                     {"role": "user", "content": user_msg}
                 ],
-                "temperature": 0.1, # Знижено до 0.1 для максимальної передбачуваності
+                "temperature": 0.1, 
                 "max_tokens": 1000,
                 "frequency_penalty": 0.5,
                 "presence_penalty": 0.3
             }
-            # ... (далі код запиту без змін) ...
             
-            # --- ВИПРАВЛЕНО: Додано запобіжник (Retry) на випадок перевантаження ---
             chunk_success = False
             for chunk_attempt in range(3):
                 try:
@@ -162,7 +157,6 @@ def create_summary(dialogue_text: str, model_filename: str = "llama.gguf", langu
         if not chunk_summaries:
             return "Помилка: Не вдалося згенерувати жодного конспекту на етапі Map."
 
-        # 2. ЕТАП REDUCE
         print("[Система] Фінальна агрегація та формування єдиного протоколу наради (Reduce)...")
         combined_notes = "\n\n".join(chunk_summaries)
         
@@ -176,13 +170,12 @@ def create_summary(dialogue_text: str, model_filename: str = "llama.gguf", langu
                 {"role": "system", "content": reduce_system_prompt},
                 {"role": "user", "content": user_reduce_msg}
             ],
-            "temperature": 0.2, # Знижено для суворості
+            "temperature": 0.2,
             "max_tokens": 1536,
             "frequency_penalty": 0.4,
             "presence_penalty": 0.2
         }
 
-        # Механізм повторення для фінального злиття
         for reduce_attempt in range(3):
             try:
                 res = requests.post(url, json=reduce_payload, headers=headers, timeout=180)

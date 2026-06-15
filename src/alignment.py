@@ -4,18 +4,13 @@ import os
 import sys
 from pathlib import Path
 
-# 1. РОЗУМНИЙ ПОШУК КОРЕНЕВОЇ ПАПКИ (Підготовка до .exe)
 if getattr(sys, 'frozen', False):
-    # Якщо програма запущена як скомпільований .exe файл
     BASE_DIR = Path(sys.executable).parent
 else:
-    # Якщо програма запущена як звичайний Python-скрипт
     BASE_DIR = Path(__file__).resolve().parent.parent
 
 DICT_PATH = BASE_DIR / "surzhyk_dict.json"
 
-# 2. БАЗОВИЙ СЛОВНИК (Використовується для створення шаблону)
-# Зверни увагу: у JSON слеші для меж слова (\b) мають бути подвійними (\\b)
 DEFAULT_DICT = {
     "\\bда\\b": "так",
     "\\bнє\\b": "ні",
@@ -37,7 +32,6 @@ DEFAULT_DICT = {
 def load_dictionary() -> dict:
     """Завантажує словник з JSON або створює базовий, якщо його немає."""
     if not DICT_PATH.exists():
-        # Створюємо файл із базовими значеннями поруч з програмою
         with open(DICT_PATH, "w", encoding="utf-8") as f:
             json.dump(DEFAULT_DICT, f, ensure_ascii=False, indent=4)
         return DEFAULT_DICT
@@ -49,7 +43,6 @@ def load_dictionary() -> dict:
         print(f"[Система] Не вдалося прочитати словник {DICT_PATH}: {e}. Використовується базовий.")
         return DEFAULT_DICT
 
-# Завантажуємо словник у пам'ять під час старту програми
 SURZHYK_DICT = load_dictionary()
 
 def clean_surzhyk(text: str) -> str:
@@ -115,8 +108,7 @@ def align_words_with_speakers(words_data: list, speaker_segments: list) -> str:
     for line in aligned_dialogue:
         t_start = format_time(line['start'])
         t_end = format_time(line['end'])
-        
-        # Застосовуємо словник до готового речення
+
         normalized_text = clean_surzhyk(line['text'])
         
         result_lines.append(f"[{t_start} - {t_end}] [{line['speaker']}]: {normalized_text}")

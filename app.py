@@ -4,31 +4,30 @@ import time
 import re
 from pathlib import Path
 
-# 1. Визначаємо корінь проєкту та додаємо його в систему імпортів Python
-PROJECT_ROOT = Path(__file__).resolve().parent
+if getattr(sys, 'frozen', False):
+    PROJECT_ROOT = Path(sys.executable).parent
+else:
+    PROJECT_ROOT = Path(__file__).resolve().parent
+
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.append(str(PROJECT_ROOT))
 
-# 2. Глобальний фікс ffmpeg для Windows
 FFMPEG_DIR = str(PROJECT_ROOT / "models")
-if FFMPEG_DIR not in os.environd["PATH"]:
+if FFMPEG_DIR not in os.environ["PATH"]:
     os.environ["PATH"] = FFMPEG_DIR + os.pathsep + os.environ["PATH"]
 
-# 3. Імпортуємо сторонні бібліотеки
 import streamlit as st
 from pydub import AudioSegment
 import torchaudio
 
 AudioSegment.converter = str(PROJECT_ROOT / "models" / "ffmpeg.exe")
 
-# 4. Імпортуємо локальні модулі
 from src.audio_prep import prepare_audio
 from src.diarization import get_speaker_segments
 from src.whisper_stt import transcribe_with_words
 from src.llm_summary import create_summary
 from src.alignment import align_words_with_speakers  
 
-# 5. Глобальні конфігурації
 LLM_MODEL_NAME = "llama.gguf"
 TOKEN_FILE = os.path.join(PROJECT_ROOT, "hf_token.txt")
 
@@ -39,10 +38,8 @@ def get_saved_token():
             return f.read().strip()
     return ""
 
-# --- НАЛАШТУВАННЯ СТОРІНКИ ТА CSS ---
 st.set_page_config(page_title="VoiceRecon | Аналіз нарад", layout="wide")
 
-# ВИПРАВЛЕНО: Повернули header та MainMenu, залишили лише приховування непотрібного футера
 custom_css = """
 <style>
     footer {visibility: hidden;}
@@ -85,7 +82,6 @@ custom_css = """
 """
 st.markdown(custom_css, unsafe_allow_html=True)
 
-# Ініціалізація змінних сесії
 if "uploaded_file_path" not in st.session_state:
     st.session_state.uploaded_file_path = None
 if "final_dialogue" not in st.session_state:
@@ -95,7 +91,6 @@ if "final_summary" not in st.session_state:
 if "elapsed_time_str" not in st.session_state:
     st.session_state.elapsed_time_str = None
 
-# --- БІЧНА ПАНЕЛЬ (SIDEBAR) ---
 with st.sidebar:
     st.markdown("### VoiceRecon Panel")
     st.markdown("Параметри системи та авторизація")
@@ -110,7 +105,8 @@ with st.sidebar:
             st.success("Токен успішно збережено.")
         else:
             st.warning("Токен не може бути порожнім.")
-
+    if st.button("Вийти та закрити програму"):
+        os._exit(0)
     HF_TOKEN = hf_token_input
     
     st.divider()
@@ -127,7 +123,6 @@ with st.sidebar:
         help="Вкажіть точну кількість людей на записі для кращої точності розпізнавання. Якщо не впевнені — залиште Auto."
     )
 
-# --- ГОЛОВНИЙ ЕКРАН ---
 st.markdown("<div class='main-title'>VoiceRecon</div>", unsafe_allow_html=True)
 st.markdown("<div class='sub-title'>Локальна система транскрибації та семантичного аналізу нарад</div>", unsafe_allow_html=True)
 
@@ -142,7 +137,6 @@ if uploaded_file is not None:
         f.write(uploaded_file.getbuffer())
     st.session_state.uploaded_file_path = temp_input_path
 
-# Кнопка запуску процесу
 if st.button("Почати обробку", type="primary", use_container_width=True):
     if not HF_TOKEN:
         st.error("Будь ласка, введіть та збережіть Hugging Face Token у бічній панелі зліва.")
@@ -154,29 +148,24 @@ if st.button("Почати обробку", type="primary", use_container_width=
                 start_time = time.time()
                 progress_bar = st.progress(0, text="Ініціалізація процесу...")
 
-                # Крок 1: Підготовка
                 progress_bar.progress(10, text="1. Підготовка аудіо (WAV, 16kHz, Mono)...")
                 st.write("Підготовка аудіо-файлу...")
                 clean_audio_path = prepare_audio(st.session_state.uploaded_file_path, "clean_audio.wav")
                 
-                # Крок 2: Текст
                 progress_bar.progress(30, text="2. Транскрибація тексту (Whisper Vulkan)...")
                 st.write("Транскрибація тексту...")
                 words_data = transcribe_with_words(clean_audio_path)
                 
-                # Крок 3: Голоси
                 progress_bar.progress(60, text=f"3. Діаризація спікерів (Pyannote)...")
                 st.write("Розпізнавання голосів...")
                 speaker_segments = get_speaker_segments(clean_audio_path, HF_TOKEN, speaker_count)
                 st.write("Діаризація успішно завершена на процесорі.")
                 
-                # Крок 4: Злиття
                 progress_bar.progress(85, text="4. Синхронізація тексту та голосів...")
                 st.write("Синхронізація тексту та голосів...")
                 dialogue = align_words_with_speakers(words_data, speaker_segments)
                 st.session_state.final_dialogue = dialogue
                 
-                # Крок 5: Аналіз
                 progress_bar.progress(95, text="5. Генерація протоколу (LLaMA Map-Reduce)...")
                 st.write("Генерація підсумкового протоколу...")
                 lang_code = "uk" if language_choice == "Українська" else "en"
@@ -199,15 +188,12 @@ if st.button("Почати обробку", type="primary", use_container_width=
                 status.update(label="Виникла критична помилка", state="error", expanded=True)
                 st.error(f"Деталі помилки: {str(e)}")
 
-# Виведення часу виконання
 if st.session_state.elapsed_time_str:
     st.success(f"Загальний час обробки: {st.session_state.elapsed_time_str}")
 
-# --- БЛОК РЕЗУЛЬТАТІВ ---
 if st.session_state.final_summary and st.session_state.final_dialogue:
     st.markdown("<br>", unsafe_allow_html=True)
-    
-    # Ідентифікація спікерів (схована в Expander)
+
     with st.expander("Редагування імен співрозмовників", expanded=False):
         st.info("Вкажіть реальні імена учасників. Після збереження діалог оновиться, а протокол буде автоматично переписано.")
         unique_speakers = list(set(re.findall(r'\[([a-zA-Zа-яА-ЯіІїЇєЄґҐ_]+(?:_[0-9]+)?)\]:', st.session_state.final_dialogue)))
@@ -237,8 +223,7 @@ if st.session_state.final_summary and st.session_state.final_dialogue:
                 st.rerun()
 
     st.markdown("<br>", unsafe_allow_html=True)
-    
-    # Вкладки з результатами
+
     tab1, tab2 = st.tabs(["Структурований протокол", "Повна транскрипція діалогу"])
     
     with tab1:
